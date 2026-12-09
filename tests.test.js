@@ -64,31 +64,107 @@ test("按月显示配置日期，个人休息不改变节假日安排", () => {
   assert.equal(schedule.days.length, 30);
   assert.equal(schedule.days.find(day => day.date === "2026-11-02").working, false);
   assert.equal(schedule.days.find(day => day.date === "2026-11-03").working, true);
-  assert.equal(schedule.days.find(day => day.date === "2026-11-07").working, false);
+  assert.equal(schedule.days.find(day => day.date === "2026-11-07").working, true);
   assert.equal(schedule.days.find(day => day.date === "2026-11-07").covered, true);
   assert.equal(schedule.days.find(day => day.date === "2026-11-07").future, true);
   assert.equal(core.monthSchedule("2028-02", [], {}, "2028-03-01").days.length, 29);
   assert.throws(() => core.monthSchedule("2026-13"), /有效日期/);
 });
 
-test("覆盖范围内只使用明确日期，不按周次猜测", () => {
+test("覆盖范围内以明确排班为准，范围外按大小周跨年推算", () => {
   const schedule = core.monthSchedule("2026-10", ["2026-10-10", "2026-10-17", "2026-10-31"], {}, "2026-11-03", { start: "2026-10-01", end: "2026-11-30" });
   for (const date of ["2026-10-10", "2026-10-17", "2026-10-31"]) assert.equal(schedule.days.find(day => day.date === date).working, true);
   for (const date of ["2026-10-01", "2026-10-03", "2026-10-24"]) assert.equal(schedule.days.find(day => day.date === date).working, false);
+  const coverage = { start: "2026-10-01", end: "2026-11-30" };
+  for (const [month, expected] of [["2026-12", [12, 26]], ["2027-01", [9, 23]], ["2027-02", [6, 20]]]) {
+    const { days } = core.monthSchedule(month, [], {}, "2027-02-28", coverage);
+    assert.ok(days.every(day => day.estimated && !day.covered));
+    assert.deepEqual(days.filter(day => day.working && day.weekday === "六").map(day => day.day), expected);
+    assert.ok(days.filter(day => day.weekday === "日").every(day => !day.working));
+  }
 });
 
-test("未覆盖日期按大小周预选，个人调整覆盖建议", () => {
-  const coverage = { start: "2026-10-01", end: "2026-11-30" };
-  const unknown = core.monthSchedule("2026-12", [], {}, "2026-12-09", coverage);
-  assert.ok(unknown.days.every(day => !day.covered));
-  const working = unknown.days.filter(day => day.working).map(day => day.date);
-  assert.equal(working.length, 25);
-  for (const date of ["2026-12-12", "2026-12-26"]) assert.ok(working.includes(date));
-  for (const date of ["2026-12-05", "2026-12-06", "2026-12-19"]) assert.ok(!working.includes(date));
-  const toggled = core.monthSchedule("2026-12", [], { "2026-12-12": false, "2026-12-13": true }, "2026-12-09", coverage);
-  assert.equal(toggled.days.find(day => day.date === "2026-12-12").working, false);
-  assert.equal(toggled.days.find(day => day.date === "2026-12-13").working, true);
-  assert.equal(toggled.days.find(day => day.date === "2026-12-14").working, true);
+test("内置配置完整覆盖 12 月和 1 月的已确认班次", () => {
+  const { updatedAt, coverage, workdays } = require("./workdays.json");
+  assert.equal(updatedAt, "2026-12-09");
+  assert.deepEqual(coverage, { start: "2026-10-01", end: "2027-01-31" });
+  const cases = [
+    ["2026-12", [1, 2, 3, 4, 7, 8, 9, 10, 11, 12, 14, 15, 16, 17, 18, 21, 22, 23, 24, 25, 26, 28, 29, 30, 31]],
+    ["2027-01", [4, 5, 6, 7, 8, 9, 11, 12, 13, 14, 15, 18, 19, 20, 21, 22, 23, 25, 26, 27, 28, 29]]
+  ];
+  for (const [month, expected] of cases) {
+    const { days } = core.monthSchedule(month, workdays, {}, "2027-01-31", coverage);
+    assert.ok(days.every(day => day.covered && !day.estimated));
+    assert.deepEqual(days.filter(day => day.working).map(day => day.day), expected);
+  }
+});
+
+test("手动覆写优先，旧数据仅保留休息标记", () => {
+  const { workdays, coverage } = require("./workdays.json");
+  const legacy = { "2026-12-04": false, "2026-12-05": true };
+  const read = overrides => core.monthSchedule("2026-12", workdays, overrides, "2026-12-09", coverage).days;
+  const migrated = read(core.workdayOverrides(null, legacy));
+  assert.equal(migrated[3].working, false);
+  assert.equal(migrated[4].working, false);
+  const adjusted = read(core.workdayOverrides({ ...legacy }, legacy));
+  assert.equal(adjusted[3].working, false);
+  assert.equal(adjusted[4].working, true);
+  assert.equal(read(core.workdayOverrides({}, legacy))[3].working, true);
+  const adjustedFeb = core.monthSchedule("2027-02", workdays,
+    { "2027-02-06": false, "2027-02-13": true }, "2027-02-28", coverage).days;
+  assert.equal(adjustedFeb[5].working, false);
+  assert.equal(adjustedFeb[12].working, true);
+});
+
+test("无排班表时只预览手动点选的非未来日期，继续跳过已填记录", () => {
+  const today = "2026-12-09";
+  assert.ok(core.monthSchedule("2026-12", [], {}, today).days.every(day => !day.working && !day.estimated));
+  const { days } = core.monthSchedule("2026-12", [],
+    { "2026-12-05": true, "2026-12-06": true, "2026-12-10": true }, today);
+  const dates = days.filter(day => day.working && !day.future).map(day => day.date);
+  const plan = core.buildPlan({ dateText: dates.join("\n"), records: [{ ReportDateStr: "2026-12-05" }], today });
+  assert.deepEqual(plan.filter(item => item.selected).map(item => item.date), ["2026-12-06"]);
+});
+
+test("排班热更新按顺序读取 Raw、镜像与本地配置", async t => {
+  const bundled = require("./workdays.json");
+  const rawUrl = "https://raw.githubusercontent.com/superzcj/timesheet-helper-public/main/workdays.json";
+  const mirrorUrl = "https://cdn.jsdelivr.net/gh/superzcj/timesheet-helper-public@main/workdays.json";
+  const bundleUrl = "chrome-extension://fixture/workdays.json";
+  const newer = { ...bundled, updatedAt: "2026-12-11" };
+  const sameDayFix = { ...newer, workdays: newer.workdays.slice(1) };
+  const old = { ...bundled, updatedAt: "2026-12-08" };
+  const badJson = { ok: true, json: async () => { throw new SyntaxError(); } };
+  const empty = { ...bundled, workdays: [] };
+  const cases = [
+    { name: "Raw 成功，不请求镜像", raw: newer, expected: newer, remote: true, calls: [rawUrl] },
+    { name: "Raw 失败后用镜像", mirror: newer, expected: newer, remote: true },
+    { name: "接受有效的同日修正", raw: sameDayFix, cached: newer, expected: sameDayFix, remote: true, calls: [rawUrl] },
+    { name: "拒绝早于缓存的 Raw 和镜像", raw: old, mirror: bundled, cached: newer, expected: newer },
+    { name: "Raw 更老时继续尝试镜像", raw: old, mirror: newer, expected: newer, remote: true },
+    { name: "无效远端保留可用缓存", raw: badJson, mirror: { schemaVersion: 0 }, cached: newer, expected: newer },
+    { name: "两源失败时用比缓存新的内置排班", cached: old, expected: bundled },
+    { name: "内置为空且没有可用缓存时返回无排班", bundled: empty, cached: { schemaVersion: 0 }, expected: null }
+  ];
+  for (const input of cases) await t.test(input.name, async () => {
+    const calls = [];
+    const requestOptions = [];
+    const fetcher = async (url, options) => {
+      requestOptions.push(options);
+      if (url !== bundleUrl) calls.push(url);
+      const value = url === bundleUrl ? (input.bundled ?? bundled) : url === rawUrl ? input.raw : input.mirror;
+      if (!value) throw new Error("offline");
+      return value.json ? value : jsonResponse(value);
+    };
+    const result = await core.loadWorkdays(fetcher, bundleUrl, () => input.cached);
+    assert.deepEqual(result, { config: input.expected, remote: input.remote ?? false });
+    assert.deepEqual(calls, input.calls ?? [rawUrl, mirrorUrl]);
+    for (const options of requestOptions) {
+      assert.equal(options.credentials, "omit");
+      assert.equal(options.cache, "no-store");
+      assert.ok(options.signal instanceof AbortSignal);
+    }
+  });
 });
 
 function row(id, userId = "me") {

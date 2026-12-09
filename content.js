@@ -18,7 +18,7 @@
       .launch{position:fixed;right:24px;bottom:24px;z-index:2147483000;border:0;border-radius:24px;padding:12px 18px;background:#176f8e;color:#fff;font-weight:700;box-shadow:0 6px 22px #163b4e40}
       .panel{position:fixed;right:24px;bottom:24px;z-index:2147483001;width:min(440px,calc(100vw - 32px));max-height:calc(100vh - 32px);display:flex;flex-direction:column;overflow:hidden;border:1px solid #d9e4e8;border-radius:14px;background:#fff;box-shadow:0 14px 50px #17394a40}
       header{display:flex;align-items:center;justify-content:space-between;padding:15px 18px;background:#16475a;color:#fff}header strong{font-size:17px}.close{border:0;background:transparent;color:#fff;font-size:23px;line-height:1}
-      main{padding:16px 18px;overflow:auto}.meta{color:#5f7680;font-size:12px;margin:0 0 12px}.project,.month{display:flex;align-items:center;gap:10px;font-weight:600}select,input[type=month]{border:1px solid #bacbd2;border-radius:6px;background:#fff;color:#233942;padding:7px;min-width:0}select{flex:1}.month{margin:14px 0 4px}.month input{margin-left:auto}.calendar-help{font-size:12px;color:#657b84;margin:5px 0 8px}.calendar{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px}.weekday{text-align:center;color:#73858d;font-size:12px;padding:4px}.day{border:1px solid #e4eaed;border-radius:7px;background:#f7f9fa;color:#7a8a91;min-height:43px;padding:4px 1px;line-height:1.2}.day.work{border-color:#87c6d2;background:#e8f6f8;color:#155d70}.day.suggested{border-style:dashed;border-color:#9fbcc6}.day small{display:block;font-size:10px;margin-top:2px}.day.filled{box-shadow:inset 0 -2px #3b9b73}.day.future{opacity:.75}.day:focus-visible{outline:2px solid #176f8e;outline-offset:1px}
+      main{padding:16px 18px;overflow:auto}.meta{color:#5f7680;font-size:12px;margin:0 0 12px}.project,.month{display:flex;align-items:center;gap:10px;font-weight:600}select,input[type=month]{border:1px solid #bacbd2;border-radius:6px;background:#fff;color:#233942;padding:7px;min-width:0}select{flex:1}.month{margin:14px 0 4px}.month input{margin-left:auto}.calendar-help{font-size:12px;color:#657b84;margin:5px 0 8px}.calendar{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px}.weekday{text-align:center;color:#73858d;font-size:12px;padding:4px}.day{border:1px solid #e4eaed;border-radius:7px;background:#f7f9fa;color:#7a8a91;min-height:43px;padding:4px 1px;line-height:1.2}.day.work{border-color:#87c6d2;background:#e8f6f8;color:#155d70}.day.estimated{border-style:dashed}.day small{display:block;font-size:10px;margin-top:2px}.day.filled{box-shadow:inset 0 -2px #3b9b73}.day.future{opacity:.75}.day:focus-visible{outline:2px solid #176f8e;outline-offset:1px}
       .day:disabled{opacity:1;cursor:default}.day.future{opacity:.75}.calendar-note{font-size:12px;color:#936027;margin:8px 0 0}.actions{display:flex;gap:8px;margin-top:14px}.primary,.secondary{border-radius:7px;padding:9px 13px;font-weight:650}.primary{background:#176f8e;color:#fff;border:1px solid #176f8e}.secondary{background:#fff;color:#176f8e;border:1px solid #a6c9d3}.actions .primary{flex:1}
       .status{margin:12px 0 0;color:#526a76;white-space:pre-wrap;font-size:13px;min-height:18px}.status.error{color:#b2332a}.result{border-top:1px solid #e1eaed;margin-top:13px;padding-top:12px}.summary{font-weight:700;margin:0 0 8px}.rows{max-height:225px;overflow:auto;border:1px solid #e3ecef;border-radius:7px}.row{display:flex;align-items:center;gap:9px;padding:7px 9px;border-bottom:1px solid #edf2f4}.row:last-child{border:0}.row input{accent-color:#176f8e}.row small{color:#71858c;margin-left:auto}.empty{padding:10px;color:#667d86}.filled{margin-top:9px;color:#71858c;font-size:12px}
       summary{cursor:pointer;color:#356a7d;font-weight:600}
@@ -31,7 +31,7 @@
         <p class="meta" id="meta">正在读取账号和日期配置…</p>
         <label class="project">项目 <select id="project" disabled><option value="">正在读取…</option></select></label>
         <label class="month">选择月份 <input id="month" type="month" disabled></label>
-        <p class="calendar-help">点击日期可切换上班或休息；绿线表示已填，虚线框为按大小周预选。</p>
+        <p class="calendar-help" id="calendar-help"></p>
         <div class="calendar" id="calendar" aria-label="月度排班"></div>
         <p class="calendar-note" id="calendar-note" hidden></p>
         <div class="actions"><button class="secondary" id="check" type="button" disabled>检查待填</button><button class="primary" id="submit" type="button" disabled>提交所选</button></div>
@@ -46,7 +46,8 @@
 
   const $ = selector => shadow.querySelector(selector);
   const SETTINGS_KEY = "timesheet-helper-settings-v1";
-  const OVERRIDES_KEY = "timesheet-helper-overrides-v1";
+  const OVERRIDES_KEY = "timesheet-helper-overrides-v2";
+  const WORKDAYS_CACHE_KEY = "timesheet-helper-workdays-v1";
   let context = null;
   let contextDoc = null;
   let contextPromise = null;
@@ -87,8 +88,7 @@
   }
   function updateMeta() {
     const who = context?.name || "读取账号中";
-    const date = config?.updatedAt || "未设置";
-    $("#meta").textContent = `${who} · 每天 8 小时 · 排班更新 ${date}`;
+    $("#meta").textContent = `${who} · 每天 8 小时${config ? ` · 排班更新 ${config.updatedAt}` : ""}`;
   }
   function invalidate() {
     plan = null;
@@ -106,17 +106,17 @@
     $("#project").disabled = value || !context || !projects().length;
     $("#month").disabled = value || !context;
     $(".close").disabled = value;
-    shadow.querySelectorAll(".day").forEach(button => {
-      button.disabled = value || (button.dataset.covered === "true" && button.dataset.configured !== "true");
-    });
+    shadow.querySelectorAll(".day").forEach(button => { button.disabled = value || button.dataset.editable !== "true"; });
     updateControls();
   }
   function readOverrides() {
     if (!context) return {};
     try {
-      const all = JSON.parse(localStorage.getItem(`${OVERRIDES_KEY}:${context.userId}`) || "{}");
-      const value = all && typeof all === "object" && !Array.isArray(all) ? all[$("#month").value] : null;
-      return value && typeof value === "object" && !Array.isArray(value) ? { ...value } : {};
+      const month = $("#month").value;
+      const current = JSON.parse(localStorage.getItem(`${OVERRIDES_KEY}:${context.userId}`))?.[month];
+      if (current) return core.workdayOverrides(current);
+      const legacy = JSON.parse(localStorage.getItem(`timesheet-helper-overrides-v1:${context.userId}`))?.[month];
+      return core.workdayOverrides(null, legacy);
     } catch (_) { return {}; }
   }
   function saveOverrides() {
@@ -133,11 +133,13 @@
   function renderCalendar() {
     const schedule = core.monthSchedule($("#month").value, config?.workdays || [], overrides, core.shanghaiToday(), config?.coverage || null);
     calendarDays = schedule.days;
-    const missing = schedule.days.filter(day => !day.covered).length;
-    const notes = [];
-    if (missing) notes.push(`${missing} 天排班未配置，已按大小周预选；请核对假期和调休后再提交。`);
-    $("#calendar-note").textContent = notes.join(" ");
-    $("#calendar-note").hidden = notes.length === 0;
+    $("#calendar-help").textContent = config
+      ? "点击日期切换上班或休息，再点恢复原排班。绿线表示已填。"
+      : "点击日期选择或取消。绿线表示已填。";
+    const note = !config ? "未加载到排班表，可手动选日期提交。"
+      : calendarDays.some(day => day.estimated) ? "覆盖范围外按大小周推算。请核对节假日和调休。" : "";
+    $("#calendar-note").textContent = note;
+    $("#calendar-note").hidden = !note;
     const reported = new Set((lastRecords || []).map(item => item.ReportDateStr));
     const grid = $("#calendar");
     grid.replaceChildren();
@@ -151,22 +153,24 @@
     for (const day of schedule.days) {
       const button = document.createElement("button");
       button.type = "button";
-      button.className = `day${day.working ? " work" : ""}${day.suggested ? " suggested" : ""}${day.future ? " future" : ""}${reported.has(day.date) ? " filled" : ""}`;
-      button.dataset.configured = String(day.configured);
-      button.dataset.covered = String(day.covered);
-      button.disabled = busy || (day.covered && !day.configured);
+      button.className = `day${day.working ? " work" : ""}${day.estimated && !day.manual ? " estimated" : ""}${day.future ? " future" : ""}${reported.has(day.date) ? " filled" : ""}`;
+      button.dataset.date = day.date;
+      button.dataset.editable = String(Boolean(config) || !day.future);
+      button.disabled = busy || button.dataset.editable !== "true";
+      const source = day.manual ? "手动" : day.estimated ? "推算" : "";
+      const unselected = !config && !day.working;
       button.setAttribute("aria-pressed", String(day.working));
-      button.setAttribute("aria-label", `${day.date} ${day.covered ? day.working ? "上班" : "休息" : day.working ? "推断上班" : "推断休息"}${reported.has(day.date) ? "，已填" : ""}`);
+      button.setAttribute("aria-label", `${day.date} ${unselected ? "未选" : source + (day.working ? "上班" : "休息")}${reported.has(day.date) ? "，已填" : ""}`);
       const number = document.createElement("span"); number.textContent = String(day.day);
-      const state = document.createElement("small"); state.textContent = day.working ? "班" : "休";
+      const state = document.createElement("small"); state.textContent = unselected ? "未选" : source + (day.working ? "班" : "休");
       button.append(number, state);
       button.addEventListener("click", () => {
-        if (day.covered) {
-          if (!day.working) return;
-          overrides[day.date] = false;
-        } else overrides[day.date] = !day.working;
+        const working = !day.working;
+        if (working === day.scheduled) delete overrides[day.date];
+        else overrides[day.date] = working;
         const persisted = saveOverrides();
         renderCalendar();
+        grid.querySelector(`[data-date="${day.date}"]`).focus();
         afterCalendarChange(persisted);
       });
       grid.appendChild(button);
@@ -188,10 +192,10 @@
   function afterCalendarChange(persisted = true) {
     if (lastRecords && lastRecordsMonth === $("#month").value) {
       rebuildPlan();
-      status(persisted ? "日期已调整，提交前会再次查重。" : "休息日无法保存，下次打开时请重新核对。", !persisted);
+      status(persisted ? "日期已调整，提交前会再次查重。" : "日期调整无法保存，下次打开时请重新核对。", !persisted);
     } else {
       invalidate();
-      status(persisted ? "日期已调整，请检查待填。" : "休息日无法保存，下次打开时请重新核对。", !persisted);
+      status(persisted ? "日期已调整，请检查待填。" : "日期调整无法保存，下次打开时请重新核对。", !persisted);
     }
   }
   function renderRows() {
@@ -271,18 +275,17 @@
     try { await contextPromise; }
     catch (error) { context = null; contextPromise = null; frame?.remove(); frame = null; throw error; }
   }
-  function setConfig(raw) {
-    core.validateWorkdays(raw);
-    config = raw;
-    updateMeta();
-  }
   async function loadConfig() {
-    try {
-      if (typeof chrome === "undefined" || !chrome.runtime?.getURL) throw new Error();
-      const response = await timedFetch(chrome.runtime.getURL("workdays.json"), { cache: "no-store" });
-      if (!response.ok) throw new Error();
-      setConfig(await response.json());
-    } catch (_) { config = null; updateMeta(); }
+    function readCache() {
+      try { return JSON.parse(localStorage.getItem(WORKDAYS_CACHE_KEY)); }
+      catch (_) { return null; }
+    }
+    const result = await core.loadWorkdays(fetch, globalThis.chrome?.runtime?.getURL?.("workdays.json"), readCache);
+    config = result.config;
+    if (result.remote) {
+      try { localStorage.setItem(WORKDAYS_CACHE_KEY, JSON.stringify(config)); } catch (_) {}
+    }
+    updateMeta();
   }
   async function history(start, end) {
     return api.readHistory({ fetcher: timedFetch, base: location.origin, start, end, userId: context.userId });
@@ -319,7 +322,7 @@
       renderCalendar();
       rebuildPlan();
       saveSettings();
-      status("点击日期可调整上班或休息；未配置日期按大小周预选，未来日期暂不填报。");
+      status("请核对待填日期。未来日期暂不填报。");
     } catch (error) {
       lastRecords = null;
       lastRecordsMonth = "";
@@ -333,7 +336,10 @@
     if (!queue.length) return;
     const projectId = $("#project").value;
     const projectName = $("#project").selectedOptions[0].textContent.trim();
-    if (!window.confirm(`将为 ${context.name} 向项目 ${projectName} 提交 ${queue.length} 天工时，每天 8 小时。\n\n${queue.map(item => item.date).join("、")}\n\n确定继续吗？`)) return;
+    const dates = new Set(queue.map(item => item.date));
+    const note = calendarDays.some(day => day.estimated && !day.manual && dates.has(day.date))
+      ? "\n含大小周推算日期，请核对节假日和调休。" : "";
+    if (!window.confirm(`将为 ${context.name} 向项目 ${projectName} 提交 ${queue.length} 天工时，每天 8 小时。\n\n${[...dates].join("、")}${note}\n\n确定继续吗？`)) return;
     setBusy(true);
     try {
       const result = await runner.runQueue({

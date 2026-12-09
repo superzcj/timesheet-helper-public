@@ -6,6 +6,7 @@ const path = require("node:path");
 const port = 18763;
 const base = `http://127.0.0.1:${port}`;
 const files = new Set(["core.js", "api.js", "runner.js", "content.js"]);
+const workdays = fs.readFileSync(path.join(__dirname, "workdays.json"), "utf8");
 const form = `<form action="/Data/AddWorkReport" method="post">
 <input name="__RequestVerificationToken" value="fixture-token" type="hidden">
 <input id="hidUserId" name="UserId" value="fixture-user" type="hidden">
@@ -27,7 +28,10 @@ ${isList ? '<p>工时列表</p><a href="/Data/AddWorkReport">新增</a>' : form}
   window.fetch = async (address, options = {}) => {
     const url = new URL(address, location.origin);
     if (url.origin !== location.origin) throw Error("Mock blocks external network");
-    if (url.pathname === "/workdays.json") return response(JSON.stringify({schemaVersion:1,updatedAt:"2026-11-03",coverage:{start:"2026-10-01",end:"2026-11-30"},workdays:["2026-10-19","2026-10-20","2026-10-21","2026-11-02","2026-11-03","2026-11-10"]}), "application/json", url.href);
+    if (url.pathname === "/workdays.json") {
+      if (new URLSearchParams(location.search).get("schedule") === "none") throw Error("Mock has no schedule");
+      return response(${JSON.stringify(workdays)}, "application/json", url.href);
+    }
     if (url.pathname === "/Data/GetWorkReportList") {
       const selected = rows.filter(r => r.ReportDateStr >= url.searchParams.get("startdate") && r.ReportDateStr <= url.searchParams.get("enddate"));
       const page = Number(url.searchParams.get("pageIndex")); const size = Number(url.searchParams.get("pageSize"));

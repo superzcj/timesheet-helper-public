@@ -7,6 +7,11 @@
 
   const DAY = 86400000;
   const weekdays = ["日", "一", "二", "三", "四", "五", "六"];
+  const WORKING_SATURDAY = Date.UTC(2026, 10, 28);
+  const WORKDAY_URLS = [
+    "https://raw.githubusercontent.com/superzcj/timesheet-helper-public/main/workdays.json",
+    "https://cdn.jsdelivr.net/gh/superzcj/timesheet-helper-public@main/workdays.json"
+  ];
 
   function parseDate(value, label = "日期") {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(value || "")) {
@@ -80,17 +85,6 @@
     };
   }
 
-  const SUGGEST_ANCHOR = "2026-11-09";
-
-  function suggestedWorkday(date) {
-    const value = parseDate(date);
-    const weekday = value.getUTCDay();
-    if (weekday === 0) return false;
-    if (weekday !== 6) return true;
-    const weeks = Math.floor((value - parseDate(SUGGEST_ANCHOR)) / (7 * DAY));
-    return Math.abs(weeks % 2) === 0;
-  }
-
   function monthSchedule(month, workdays = [], overrides = {}, today = shanghaiToday(), coverage = null) {
     if (!/^\d{4}-\d{2}$/.test(month || "")) throw new Error("请选择有效月份。");
     const first = parseDate(`${month}-01`, "月份");
@@ -101,17 +95,52 @@
     const work = new Set(workdays);
     const days = [];
     for (let day = 1; day <= count; day++) {
-      const date = formatDate(new Date(Date.UTC(year, monthIndex, day)));
-      const configured = work.has(date);
+      const utc = Date.UTC(year, monthIndex, day);
+      const calendarDate = new Date(utc);
+      const dayOfWeek = calendarDate.getUTCDay();
+      const date = formatDate(calendarDate);
       const covered = Boolean(coverage && date >= coverage.start && date <= coverage.end);
-      const suggested = !covered && suggestedWorkday(date);
-      const override = overrides[date];
-      const working = covered ? configured && override !== false
-        : override === true || (override !== false && suggested);
-      days.push({ date, day, weekday: weekdays[new Date(Date.UTC(year, monthIndex, day)).getUTCDay()], configured,
-        covered, suggested, working, future: date > today });
+      const estimated = Boolean(coverage && !covered);
+      let scheduled = work.has(date);
+      if (estimated) {
+        scheduled = dayOfWeek === 6 ? (utc - WORKING_SATURDAY) % (14 * DAY) === 0 : dayOfWeek !== 0;
+      }
+      const manual = typeof overrides[date] === "boolean";
+      days.push({ date, day, weekday: weekdays[dayOfWeek], covered, estimated, scheduled, manual,
+        working: manual ? overrides[date] : scheduled, future: date > today });
     }
     return { month, offset: (first.getUTCDay() + 6) % 7, days };
+  }
+
+  function workdayOverrides(current, legacy) {
+    return Object.fromEntries(Object.entries(current ?? legacy ?? {}).filter(([, value]) =>
+      value === false || (current != null && value === true)));
+  }
+
+  async function loadWorkdays(fetcher, bundledUrl, readCache) {
+    function valid(config) {
+      try { return validateWorkdays(config).dates.length ? config : null; }
+      catch (_) { return null; }
+    }
+    async function read(url) {
+      if (!url) return null;
+      try {
+        const response = await fetcher(url, {
+          credentials: "omit", cache: "no-store", referrerPolicy: "no-referrer", signal: AbortSignal.timeout(3000)
+        });
+        return response.ok ? valid(await response.json()) : null;
+      } catch (_) { return null; }
+    }
+    const bundled = await read(bundledUrl);
+    function latestLocal() {
+      const cache = valid(readCache());
+      return cache && (!bundled || cache.updatedAt >= bundled.updatedAt) ? cache : bundled;
+    }
+    for (const url of WORKDAY_URLS) {
+      const remote = await read(url);
+      if (remote && remote.updatedAt >= (latestLocal()?.updatedAt ?? "")) return { config: remote, remote: true };
+    }
+    return { config: latestLocal(), remote: false };
   }
 
   function buildPlan({ dateText = "", records = [], today = shanghaiToday() }) {
@@ -139,5 +168,6 @@
     });
   }
 
-  return { DAY, parseDate, formatDate, parseDateList, validateWorkdays, monthSchedule, shanghaiToday, buildPlan };
+  return { DAY, parseDate, formatDate, parseDateList, validateWorkdays, monthSchedule, workdayOverrides,
+    loadWorkdays, shanghaiToday, buildPlan };
 });
