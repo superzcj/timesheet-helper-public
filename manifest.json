@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "工时填报助手",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "description": "读取统一日期配置，查重并填报每天 8 小时。",
   "content_scripts": [
     {

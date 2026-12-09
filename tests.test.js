@@ -71,12 +71,24 @@ test("按月显示配置日期，个人休息不改变节假日安排", () => {
   assert.throws(() => core.monthSchedule("2026-13"), /有效日期/);
 });
 
-test("节假日和调休只使用明确日期，未覆盖月份不推断", () => {
+test("覆盖范围内只使用明确日期，不按周次猜测", () => {
   const schedule = core.monthSchedule("2026-10", ["2026-10-10", "2026-10-17", "2026-10-31"], {}, "2026-11-03", { start: "2026-10-01", end: "2026-11-30" });
   for (const date of ["2026-10-10", "2026-10-17", "2026-10-31"]) assert.equal(schedule.days.find(day => day.date === date).working, true);
   for (const date of ["2026-10-01", "2026-10-03", "2026-10-24"]) assert.equal(schedule.days.find(day => day.date === date).working, false);
-  const unknown = core.monthSchedule("2026-12", [], {}, "2026-11-03", { start: "2026-10-01", end: "2026-11-30" });
-  assert.ok(unknown.days.every(day => !day.covered && !day.working));
+});
+
+test("未覆盖日期按大小周预选，个人调整覆盖建议", () => {
+  const coverage = { start: "2026-10-01", end: "2026-11-30" };
+  const unknown = core.monthSchedule("2026-12", [], {}, "2026-12-09", coverage);
+  assert.ok(unknown.days.every(day => !day.covered));
+  const working = unknown.days.filter(day => day.working).map(day => day.date);
+  assert.equal(working.length, 25);
+  for (const date of ["2026-12-12", "2026-12-26"]) assert.ok(working.includes(date));
+  for (const date of ["2026-12-05", "2026-12-06", "2026-12-19"]) assert.ok(!working.includes(date));
+  const toggled = core.monthSchedule("2026-12", [], { "2026-12-12": false, "2026-12-13": true }, "2026-12-09", coverage);
+  assert.equal(toggled.days.find(day => day.date === "2026-12-12").working, false);
+  assert.equal(toggled.days.find(day => day.date === "2026-12-13").working, true);
+  assert.equal(toggled.days.find(day => day.date === "2026-12-14").working, true);
 });
 
 function row(id, userId = "me") {

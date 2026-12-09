@@ -18,7 +18,7 @@
       .launch{position:fixed;right:24px;bottom:24px;z-index:2147483000;border:0;border-radius:24px;padding:12px 18px;background:#176f8e;color:#fff;font-weight:700;box-shadow:0 6px 22px #163b4e40}
       .panel{position:fixed;right:24px;bottom:24px;z-index:2147483001;width:min(440px,calc(100vw - 32px));max-height:calc(100vh - 32px);display:flex;flex-direction:column;overflow:hidden;border:1px solid #d9e4e8;border-radius:14px;background:#fff;box-shadow:0 14px 50px #17394a40}
       header{display:flex;align-items:center;justify-content:space-between;padding:15px 18px;background:#16475a;color:#fff}header strong{font-size:17px}.close{border:0;background:transparent;color:#fff;font-size:23px;line-height:1}
-      main{padding:16px 18px;overflow:auto}.meta{color:#5f7680;font-size:12px;margin:0 0 12px}.project,.month{display:flex;align-items:center;gap:10px;font-weight:600}select,input[type=month]{border:1px solid #bacbd2;border-radius:6px;background:#fff;color:#233942;padding:7px;min-width:0}select{flex:1}.month{margin:14px 0 4px}.month input{margin-left:auto}.calendar-help{font-size:12px;color:#657b84;margin:5px 0 8px}.calendar{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px}.weekday{text-align:center;color:#73858d;font-size:12px;padding:4px}.day{border:1px solid #e4eaed;border-radius:7px;background:#f7f9fa;color:#7a8a91;min-height:43px;padding:4px 1px;line-height:1.2}.day.work{border-color:#87c6d2;background:#e8f6f8;color:#155d70}.day.unknown{background:#fff8ec;border-color:#f0dfbe;color:#977342}.day small{display:block;font-size:10px;margin-top:2px}.day.filled{box-shadow:inset 0 -2px #3b9b73}.day.future{opacity:.75}.day:focus-visible{outline:2px solid #176f8e;outline-offset:1px}
+      main{padding:16px 18px;overflow:auto}.meta{color:#5f7680;font-size:12px;margin:0 0 12px}.project,.month{display:flex;align-items:center;gap:10px;font-weight:600}select,input[type=month]{border:1px solid #bacbd2;border-radius:6px;background:#fff;color:#233942;padding:7px;min-width:0}select{flex:1}.month{margin:14px 0 4px}.month input{margin-left:auto}.calendar-help{font-size:12px;color:#657b84;margin:5px 0 8px}.calendar{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px}.weekday{text-align:center;color:#73858d;font-size:12px;padding:4px}.day{border:1px solid #e4eaed;border-radius:7px;background:#f7f9fa;color:#7a8a91;min-height:43px;padding:4px 1px;line-height:1.2}.day.work{border-color:#87c6d2;background:#e8f6f8;color:#155d70}.day.suggested{border-style:dashed;border-color:#9fbcc6}.day small{display:block;font-size:10px;margin-top:2px}.day.filled{box-shadow:inset 0 -2px #3b9b73}.day.future{opacity:.75}.day:focus-visible{outline:2px solid #176f8e;outline-offset:1px}
       .day:disabled{opacity:1;cursor:default}.day.future{opacity:.75}.calendar-note{font-size:12px;color:#936027;margin:8px 0 0}.actions{display:flex;gap:8px;margin-top:14px}.primary,.secondary{border-radius:7px;padding:9px 13px;font-weight:650}.primary{background:#176f8e;color:#fff;border:1px solid #176f8e}.secondary{background:#fff;color:#176f8e;border:1px solid #a6c9d3}.actions .primary{flex:1}
       .status{margin:12px 0 0;color:#526a76;white-space:pre-wrap;font-size:13px;min-height:18px}.status.error{color:#b2332a}.result{border-top:1px solid #e1eaed;margin-top:13px;padding-top:12px}.summary{font-weight:700;margin:0 0 8px}.rows{max-height:225px;overflow:auto;border:1px solid #e3ecef;border-radius:7px}.row{display:flex;align-items:center;gap:9px;padding:7px 9px;border-bottom:1px solid #edf2f4}.row:last-child{border:0}.row input{accent-color:#176f8e}.row small{color:#71858c;margin-left:auto}.empty{padding:10px;color:#667d86}.filled{margin-top:9px;color:#71858c;font-size:12px}
       summary{cursor:pointer;color:#356a7d;font-weight:600}
@@ -31,7 +31,7 @@
         <p class="meta" id="meta">正在读取账号和日期配置…</p>
         <label class="project">项目 <select id="project" disabled><option value="">正在读取…</option></select></label>
         <label class="month">选择月份 <input id="month" type="month" disabled></label>
-        <p class="calendar-help">点击上班日可标记个人休息；绿线表示已填，问号表示排班未配置。</p>
+        <p class="calendar-help">点击日期可切换上班或休息；绿线表示已填，虚线框为按大小周预选。</p>
         <div class="calendar" id="calendar" aria-label="月度排班"></div>
         <p class="calendar-note" id="calendar-note" hidden></p>
         <div class="actions"><button class="secondary" id="check" type="button" disabled>检查待填</button><button class="primary" id="submit" type="button" disabled>提交所选</button></div>
@@ -106,7 +106,9 @@
     $("#project").disabled = value || !context || !projects().length;
     $("#month").disabled = value || !context;
     $(".close").disabled = value;
-    shadow.querySelectorAll(".day").forEach(button => { button.disabled = value || button.dataset.configured !== "true"; });
+    shadow.querySelectorAll(".day").forEach(button => {
+      button.disabled = value || (button.dataset.covered === "true" && button.dataset.configured !== "true");
+    });
     updateControls();
   }
   function readOverrides() {
@@ -132,10 +134,8 @@
     const schedule = core.monthSchedule($("#month").value, config?.workdays || [], overrides, core.shanghaiToday(), config?.coverage || null);
     calendarDays = schedule.days;
     const missing = schedule.days.filter(day => !day.covered).length;
-    const extra = schedule.days.filter(day => overrides[day.date] === true && !day.configured).length;
     const notes = [];
-    if (missing) notes.push(`${missing} 天排班未配置，不会填报；请更新工具。`);
-    if (extra) notes.push(`此前有 ${extra} 天手动标为上班，但不在排班配置中；请更新排班。`);
+    if (missing) notes.push(`${missing} 天排班未配置，已按大小周预选；请核对假期和调休后再提交。`);
     $("#calendar-note").textContent = notes.join(" ");
     $("#calendar-note").hidden = notes.length === 0;
     const reported = new Set((lastRecords || []).map(item => item.ReportDateStr));
@@ -151,17 +151,20 @@
     for (const day of schedule.days) {
       const button = document.createElement("button");
       button.type = "button";
-      button.className = `day${day.working ? " work" : ""}${!day.covered ? " unknown" : ""}${day.future ? " future" : ""}${reported.has(day.date) ? " filled" : ""}`;
+      button.className = `day${day.working ? " work" : ""}${day.suggested ? " suggested" : ""}${day.future ? " future" : ""}${reported.has(day.date) ? " filled" : ""}`;
       button.dataset.configured = String(day.configured);
-      button.disabled = busy || !day.configured;
+      button.dataset.covered = String(day.covered);
+      button.disabled = busy || (day.covered && !day.configured);
       button.setAttribute("aria-pressed", String(day.working));
-      button.setAttribute("aria-label", `${day.date} ${!day.covered ? "未配置" : day.working ? "上班" : "休息"}${reported.has(day.date) ? "，已填" : ""}`);
+      button.setAttribute("aria-label", `${day.date} ${day.covered ? day.working ? "上班" : "休息" : day.working ? "推断上班" : "推断休息"}${reported.has(day.date) ? "，已填" : ""}`);
       const number = document.createElement("span"); number.textContent = String(day.day);
-      const state = document.createElement("small"); state.textContent = !day.covered ? "?" : day.working ? "班" : "休";
+      const state = document.createElement("small"); state.textContent = day.working ? "班" : "休";
       button.append(number, state);
       button.addEventListener("click", () => {
-        if (day.working) overrides[day.date] = false;
-        else delete overrides[day.date];
+        if (day.covered) {
+          if (!day.working) return;
+          overrides[day.date] = false;
+        } else overrides[day.date] = !day.working;
         const persisted = saveOverrides();
         renderCalendar();
         afterCalendarChange(persisted);
@@ -316,7 +319,7 @@
       renderCalendar();
       rebuildPlan();
       saveSettings();
-      status("点击上班日可标记个人休息；未来日期暂不填报。");
+      status("点击日期可调整上班或休息；未配置日期按大小周预选，未来日期暂不填报。");
     } catch (error) {
       lastRecords = null;
       lastRecordsMonth = "";

@@ -80,6 +80,17 @@
     };
   }
 
+  const SUGGEST_ANCHOR = "2026-11-09";
+
+  function suggestedWorkday(date) {
+    const value = parseDate(date);
+    const weekday = value.getUTCDay();
+    if (weekday === 0) return false;
+    if (weekday !== 6) return true;
+    const weeks = Math.floor((value - parseDate(SUGGEST_ANCHOR)) / (7 * DAY));
+    return Math.abs(weeks % 2) === 0;
+  }
+
   function monthSchedule(month, workdays = [], overrides = {}, today = shanghaiToday(), coverage = null) {
     if (!/^\d{4}-\d{2}$/.test(month || "")) throw new Error("请选择有效月份。");
     const first = parseDate(`${month}-01`, "月份");
@@ -93,9 +104,12 @@
       const date = formatDate(new Date(Date.UTC(year, monthIndex, day)));
       const configured = work.has(date);
       const covered = Boolean(coverage && date >= coverage.start && date <= coverage.end);
-      const personalRest = configured && overrides[date] === false;
+      const suggested = !covered && suggestedWorkday(date);
+      const override = overrides[date];
+      const working = covered ? configured && override !== false
+        : override === true || (override !== false && suggested);
       days.push({ date, day, weekday: weekdays[new Date(Date.UTC(year, monthIndex, day)).getUTCDay()], configured,
-        covered, working: configured && !personalRest, future: date > today });
+        covered, suggested, working, future: date > today });
     }
     return { month, offset: (first.getUTCDay() + 6) % 7, days };
   }
